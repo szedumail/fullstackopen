@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import Filter from './components/Filter'
 import PersonForm from './components/PersonForm'
 import Persons from './components/Persons'
+import Notification from './components/Notification'
 import personService from './services/persons'
 
 const App = () => {
@@ -9,6 +10,12 @@ const App = () => {
   const [newName, setNewName] = useState('')
   const [newNumber, setNewNumber] = useState('')
   const [filter, setFilter] = useState('')
+  const [notification, setNotification] = useState(null)
+
+  const notify = (message, type = 'success') => {
+    setNotification({ message, type })
+    setTimeout(() => setNotification(null), 5000)
+  }
 
   useEffect(() => {
     personService.getAll().then(initial => setPersons(initial))
@@ -16,8 +23,23 @@ const App = () => {
 
   const addPerson = (event) => {
     event.preventDefault()
-    if (persons.some(p => p.name === newName)) {
-      alert(`${newName} is already added to phonebook`)
+    const existing = persons.find(p => p.name === newName)
+    if (existing) {
+      if (!window.confirm(`${newName} is already added to phonebook, replace the old number with a new one?`)) {
+        return
+      }
+      personService
+        .update(existing.id, { ...existing, number: newNumber })
+        .then(updated => {
+          setPersons(persons.map(p => (p.id === existing.id ? updated : p)))
+          setNewName('')
+          setNewNumber('')
+          notify(`Changed number of ${updated.name}`)
+        })
+        .catch(() => {
+          notify(`Information of ${existing.name} has already been removed from server`, 'error')
+          setPersons(persons.filter(p => p.id !== existing.id))
+        })
       return
     }
     personService
@@ -26,6 +48,23 @@ const App = () => {
         setPersons(persons.concat(created))
         setNewName('')
         setNewNumber('')
+        notify(`Added ${created.name}`)
+      })
+  }
+
+  const deletePerson = (person) => {
+    if (!window.confirm(`Delete ${person.name} ?`)) {
+      return
+    }
+    personService
+      .remove(person.id)
+      .then(() => {
+        setPersons(persons.filter(p => p.id !== person.id))
+        notify(`Deleted ${person.name}`)
+      })
+      .catch(() => {
+        notify(`Information of ${person.name} has already been removed from server`, 'error')
+        setPersons(persons.filter(p => p.id !== person.id))
       })
   }
 
@@ -36,6 +75,7 @@ const App = () => {
   return (
     <div>
       <h2>Phonebook</h2>
+      <Notification notification={notification} />
       <Filter value={filter} onChange={e => setFilter(e.target.value)} />
       <h3>add a new</h3>
       <PersonForm
@@ -46,7 +86,7 @@ const App = () => {
         onNumberChange={e => setNewNumber(e.target.value)}
       />
       <h3>Numbers</h3>
-      <Persons persons={shown} />
+      <Persons persons={shown} onDelete={deletePerson} />
     </div>
   )
 }
